@@ -1,69 +1,66 @@
-
-if (!Number.isFinite(limit) || limit <= 0) {
-    throw new Error("Limit must be a positive number");
-}
-
-if (!Number.isFinite(windowSizeMs) || windowSizeMs <= 0) {
-    throw new Error("Window size must be a positive number");
-}
-
-if (!Array.isArray(requests)) {
-    throw new Error("Requests must be an array");
-}
-
-if (
-    requests.some(timestamp =>
-        !Number.isFinite(timestamp) || timestamp < 0
-    )
-) {
-    throw new Error("Request timestamps must be non-negative numbers");
-}
-
-if (requests.some((timestamp, index) =>
-    index > 0 && timestamp < requests[index - 1]
-)) {
-    throw new Error("Request timestamps must be in chronological order");
-}
-
 function fixedWindow({ limit, windowSizeMs, requests }) {
-    let currentWindow = -1;
-    let requestCount = 0;
 
+    // Validate input
+    if (
+        typeof limit !== "number" ||
+        typeof windowSizeMs !== "number" ||
+        !Array.isArray(requests) ||
+        limit <= 0 ||
+        windowSizeMs <= 0
+    ) {
+        throw new Error("Invalid input");
+    }
+
+    const windowCounts = {};
     const results = [];
 
-    for (const timestamp of requests) {
-        const windowId = Math.floor(timestamp / windowSizeMs);
+    for (let time of requests) {
 
-        if (windowId !== currentWindow) {
-            currentWindow = windowId;
-            requestCount = 0;
+        // Find the fixed window
+        const windowId = Math.floor(time / windowSizeMs);
+
+        // Initialize counter
+        if (windowCounts[windowId] === undefined) {
+            windowCounts[windowId] = 0;
         }
 
-        if (requestCount < limit) {
-            requestCount++;
+        // Check request limit
+        if (windowCounts[windowId] < limit) {
+
+            windowCounts[windowId]++;
 
             results.push({
-                timestamp,
-                status: "allowed"
+                timestamp: time,
+                status: "Allowed",
+                remaining: limit - windowCounts[windowId]
             });
+
         } else {
+
             results.push({
-                timestamp,
-                status: "blocked"
+                timestamp: time,
+                status: "Blocked",
+                remaining: 0
             });
+
         }
     }
 
-    const allowedCount = results.filter(
-        request => request.status === "allowed"
-    ).length;
-
     return {
-        algorithm: "fixedWindow",
-        totalRequests: results.length,
-        allowedCount,
-        blockedCount: results.length - allowedCount,
-        results
+        algorithm: "Fixed Window",
+        limit: limit,
+        windowSizeMs: windowSizeMs,
+        totalRequests: requests.length,
+
+        allowedRequests: results.filter(
+            r => r.status === "Allowed"
+        ).length,
+
+        blockedRequests: results.filter(
+            r => r.status === "Blocked"
+        ).length,
+
+        results: results
     };
 }
 

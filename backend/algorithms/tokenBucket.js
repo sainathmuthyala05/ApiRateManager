@@ -1,14 +1,20 @@
-
-function tokenBucket({ capacity, refillRate, requests, requestCost = 1 }) {
+function tokenBucket({
+    capacity,
+    refillRate,
+    requests,
+    requestCost = 1
+}) {
     let tokens = capacity;
-    let lastRefillTimestamp = requests.length > 0 ? requests[0] : 0;
+
+    let lastRefillTimestamp =
+        requests.length > 0 ? requests[0] : 0;
 
     const results = [];
 
     for (const timestamp of requests) {
         const elapsedMs = timestamp - lastRefillTimestamp;
 
-        // Refill tokens based on elapsed time.
+        // Refill tokens based on elapsed time
         tokens = Math.min(
             capacity,
             tokens + elapsedMs * (refillRate / 1000)
@@ -38,7 +44,7 @@ function tokenBucket({ capacity, refillRate, requests, requestCost = 1 }) {
     ).length;
 
     return {
-        algorithm: "tokenBucket",
+        algorithm: "Token Bucket",
         totalRequests: results.length,
         allowedCount,
         blockedCount: results.length - allowedCount,
