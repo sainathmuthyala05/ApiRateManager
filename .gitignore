@@ -1,15 +1,15 @@
-# Dependencies
 node_modules/
 **/node_modules/
 
+dist/
+build/
+coverage/
 
-# Build files
-frontend/dist/
-
-# Environment variables
 .env
 .env.*
+!.env.example
+!**/.env.example
 
-# Logs
 *.log
+.DS_Store
 

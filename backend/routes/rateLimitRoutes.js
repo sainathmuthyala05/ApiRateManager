@@ -15,24 +15,41 @@ function validateRequests(requests) {
     for (let i = 0; i < requests.length; i++) {
         const request = requests[i];
 
-        if (
-            !request ||
-            typeof request !== "object" ||
-            Array.isArray(request)
-        ) {
-            return `Request ${i + 1} must be an object.`;
-        }
-
-        if (
-            typeof request.timestamp !== "number" ||
-            !Number.isFinite(request.timestamp) ||
-            request.timestamp < 0
-        ) {
+        const timestamp = typeof request === "number" ? request : request && request.timestamp;
+        if (typeof timestamp !== "number" || !Number.isFinite(timestamp) || timestamp < 0) {
             return `Request ${i + 1} must have a valid non-negative timestamp.`;
+        }
+        if (i > 0) {
+            const previousTimestamp = typeof requests[i - 1] === "number"
+                ? requests[i - 1]
+                : requests[i - 1].timestamp;
+            if (timestamp < previousTimestamp) {
+                return "Requests must be sorted by timestamp.";
+            }
         }
     }
 
     return null;
+}
+
+function normalizeRequests(requests) {
+    return requests.map(request => typeof request === "number" ? request : request.timestamp);
+}
+
+function withCommonCounts(result) {
+    const allowed = result.allowedRequests ?? result.allowedCount ?? 0;
+    const blocked = result.blockedRequests ?? result.blockedCount ?? 0;
+    return {
+        ...result,
+        results: result.results.map(request => ({
+            ...request,
+            status: request.status.toLowerCase()
+        })),
+        allowedRequests: allowed,
+        blockedRequests: blocked,
+        allowedCount: allowed,
+        blockedCount: blocked
+    };
 }
 
 function validatePositiveNumber(value, field) {
@@ -72,10 +89,10 @@ router.post("/fixed-window", (req, res) => {
         const result = fixedWindow({
             limit,
             windowSizeMs,
-            requests
+            requests: normalizeRequests(requests)
         });
 
-        res.json(result);
+        res.json(withCommonCounts(result));
     } catch (error) {
         res.status(500).json({ error: error.message });
     }
@@ -98,10 +115,10 @@ router.post("/sliding-window", (req, res) => {
         const result = slidingWindow({
             limit,
             windowSizeMs,
-            requests
+            requests: normalizeRequests(requests)
         });
 
-        res.json(result);
+        res.json(withCommonCounts(result));
     } catch (error) {
         res.status(500).json({ error: error.message });
     }
@@ -132,11 +149,11 @@ router.post("/token-bucket", (req, res) => {
         const result = tokenBucket({
             capacity,
             refillRate,
-            requests,
+            requests: normalizeRequests(requests),
             requestCost
         });
 
-        res.json(result);
+        res.json(withCommonCounts(result));
     } catch (error) {
         res.status(500).json({ error: error.message });
     }

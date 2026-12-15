@@ -8,7 +8,7 @@ It demonstrates how different rate-limiting algorithms control incoming requests
 
 ## 2. Algorithms
 
-We will implement three algorithms:
+The backend implements three algorithms:
 
 1. Fixed Window Counter
 2. Sliding Window Counter
@@ -112,13 +112,19 @@ The example shows the output structure; actual results must be calculated by the
 - Display allowed and blocked requests.
 - Show algorithm comparisons and visualisations.
 
-## 8. Initial API Endpoints (Proposed)
+## 8. Implemented API Endpoints
 
-- `GET /api/algorithms` – List available algorithms.
-- `POST /api/simulate` – Run one algorithm.
-- `POST /api/compare` – Compare all three algorithms.
+- `POST /api/rate-limit/fixed-window` – Run a Fixed Window simulation.
+- `POST /api/rate-limit/sliding-window` – Run a Sliding Window simulation.
+- `POST /api/rate-limit/token-bucket` – Run a Token Bucket simulation.
+- `POST /api/restaurant/tokens` – Generate a restaurant queue token.
+- `GET /api/restaurant/queue` – Read the queue and token statuses.
+- `POST /api/restaurant/queue/next` – Call the next waiting token.
+- `PATCH /api/restaurant/tokens/:tokenId/complete` – Complete a called token.
+- `POST /api/restaurant/queue/reset` – Clear queue and rate-limiter state.
+- `GET` and `PUT /api/restaurant/config` – Read or update the active policy.
 
-These endpoints will be implemented by the backend developer.
+Simulation requests must be sorted by non-decreasing timestamp.
 
 ## 9. Important Note
 

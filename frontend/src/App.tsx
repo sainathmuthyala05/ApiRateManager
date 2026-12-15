@@ -1,222 +1,132 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import './App.css';
 
-type TrafficPattern = 'Normal Traffic' | 'Burst Traffic' | 'Boundary Burst';
+type View = 'customer' | 'management';
+type Algorithm = 'fixed-window' | 'sliding-window' | 'token-bucket';
+type Token = { id: string; tokenNumber: string; status: string; createdAt: string; algorithm: Algorithm };
+type Queue = { totalGenerated: number; waitingCustomers: number; completedTokens: number; currentCalledToken: Token | null; tokens: Token[] };
+type Config = { algorithm: Algorithm; limit: number; windowSizeMs: number; capacity: number; refillRate: number; requestCost: number };
+
+const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3000/api';
 
 function App() {
-  const [algorithm, setAlgorithm] = useState('Fixed Window');
-  const [pattern, setPattern] = useState<TrafficPattern>('Normal Traffic');
-
-  const [limit, setLimit] = useState(5);
-  const [windowSize, setWindowSize] = useState(10);
-  const [requestCount, setRequestCount] = useState(10);
-
-  const [result, setResult] = useState<any>(null);
-  const [loading, setLoading] = useState(false);
+  const [view, setView] = useState<View>('customer');
+  const [token, setToken] = useState<Token | null>(null);
+  const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [queue, setQueue] = useState<Queue | null>(null);
+  const [config, setConfig] = useState<Config | null>(null);
+  const [savingConfig, setSavingConfig] = useState(false);
 
-  // Generate timestamps based on traffic pattern
-  const generateRequests = () => {
-    if (pattern === 'Normal Traffic') {
-      return Array.from(
-        { length: requestCount },
-        (_, i) => i * 1000
-      );
-    }
-
-    if (pattern === 'Burst Traffic') {
-      return Array(requestCount).fill(0);
-    }
-
-    const windowMs = windowSize * 1000;
-    const firstHalf = Math.ceil(requestCount / 2);
-
-    return [
-      ...Array.from(
-        { length: firstHalf },
-        (_, i) => windowMs - 2000 + i * 500
-      ),
-      ...Array.from(
-        { length: requestCount - firstHalf },
-        (_, i) => windowMs + i * 500
-      )
-    ];
+  const loadQueue = async () => {
+    const response = await fetch(`${API_URL}/restaurant/queue`);
+    if (!response.ok) throw new Error('Unable to load the queue.');
+    setQueue(await response.json());
   };
 
-  // Connect frontend to backend
-  const runSimulation = async () => {
-    setLoading(true);
-    setError('');
-    setResult(null);
+  useEffect(() => {
+    if (view !== 'management') return;
+    const loadManagementData = async () => {
+      try {
+        const [queueResponse, configResponse] = await Promise.all([
+          fetch(`${API_URL}/restaurant/queue`),
+          fetch(`${API_URL}/restaurant/config`)
+        ]);
+        if (!queueResponse.ok || !configResponse.ok) throw new Error('Unable to load restaurant management data.');
+        setQueue(await queueResponse.json());
+        const configData = await configResponse.json();
+        setConfig(configData.config);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Unable to load restaurant management data.');
+      }
+    };
+    void loadManagementData();
+  }, [view]);
 
+  const generateToken = async () => {
+    setLoading(true); setMessage(''); setError('');
     try {
-      const requests = generateRequests();
-
-      let endpoint = '';
-      let body: any = {};
-
-      if (algorithm === 'Fixed Window') {
-        endpoint = 'fixed-window';
-        body = {
-          limit,
-          windowSizeMs: windowSize * 1000,
-          requests
-        };
-      } else if (algorithm === 'Sliding Window') {
-        endpoint = 'sliding-window';
-        body = {
-          limit,
-          windowSizeMs: windowSize * 1000,
-          requests
-        };
-      } else {
-        endpoint = 'token-bucket';
-        body = {
-          capacity: limit,
-          refillRate: 1,
-          requests,
-          requestCost: 1
-        };
-      }
-
-      const response = await fetch(
-        `http://localhost:3000/api/rate-limit/${endpoint}`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json'
-          },
-          body: JSON.stringify(body)
-        }
-      );
-
-      if (!response.ok) {
-        throw new Error('Backend request failed');
-      }
-
+      const response = await fetch(`${API_URL}/restaurant/tokens`, { method: 'POST' });
       const data = await response.json();
-
-      setResult({
-        ...data,
-        allowedRequests: data.allowedRequests ?? data.allowedCount,
-        blockedRequests: data.blockedRequests ?? data.blockedCount
-      });
-
+      if (response.status === 429) {
+        setError(`${data.message} Try again in about ${Math.max(1, Math.ceil((data.retryAfterMs ?? 1000) / 1000))} seconds.`);
+        return;
+      }
+      if (!response.ok) throw new Error(data.error ?? 'Unable to generate a token.');
+      setToken(data.token);
+      setMessage(`Your token ${data.token.tokenNumber} is ready. Please wait for your turn.`);
     } catch (err) {
-      setError(
-        'Unable to connect to backend. Please check whether the backend server is running.'
-      );
-    } finally {
-      setLoading(false);
+      setError(err instanceof Error ? err.message : 'Unable to connect to the restaurant service.');
+    } finally { setLoading(false); }
+  };
+
+  const managementAction = async (url: string, options?: RequestInit) => {
+    setError('');
+    try {
+      const response = await fetch(`${API_URL}${url}`, options);
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error ?? 'The action could not be completed.');
+      await loadQueue();
+    } catch (err) { setError(err instanceof Error ? err.message : 'The action could not be completed.'); }
+  };
+
+  const resetQueue = async () => {
+    if (!window.confirm('Reset the entire queue? All waiting, called, and completed tokens will be removed.')) return;
+
+    setError('');
+    try {
+      const response = await fetch(`${API_URL}/restaurant/queue/reset`, { method: 'POST' });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error ?? 'Unable to reset the queue.');
+      setQueue(data.queue);
+      setToken(null);
+      setMessage(data.message);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to reset the queue.');
     }
   };
+
+  const saveConfig = async () => {
+    if (!config) return;
+    setSavingConfig(true); setError('');
+    try {
+      const response = await fetch(`${API_URL}/restaurant/config`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(config) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error ?? 'Unable to save configuration.');
+      setConfig(data.config); setMessage('Rate-limit configuration saved.');
+    } catch (err) { setError(err instanceof Error ? err.message : 'Unable to save configuration.'); }
+    finally { setSavingConfig(false); }
+  };
+
+  const updateNumber = (field: keyof Config, value: number) => setConfig(current => current ? { ...current, [field]: value } : current);
 
   return (
-    <div className="dashboard">
-      <header>
-        <h1>API Rate Manager</h1>
-        <p>API Rate Limiting Simulator & Benchmarking Platform</p>
+    <main className="app-shell">
+      <header className="topbar">
+        <div><span className="eyebrow">QUEUE &amp; TABLE</span><h1>TableReady</h1></div>
+        <nav><button className={view === 'customer' ? 'nav-button active' : 'nav-button'} onClick={() => { setView('customer'); setError(''); }}>Customer</button><button className={view === 'management' ? 'nav-button active' : 'nav-button'} onClick={() => { setView('management'); setMessage(''); }}>Management</button></nav>
       </header>
+      {error && <div className="notice error">{error}</div>}
+      {message && <div className="notice success">{message}</div>}
 
-      <section className="simulation">
-        <h2>Rate Limit Simulation</h2>
-
-        <label>Select Algorithm</label>
-        <select
-          value={algorithm}
-          onChange={(e) => setAlgorithm(e.target.value)}
-        >
-          <option>Fixed Window</option>
-          <option>Sliding Window</option>
-          <option>Token Bucket</option>
-        </select>
-
-        <label>Select Traffic Pattern</label>
-        <select
-          value={pattern}
-          onChange={(e) => setPattern(e.target.value as TrafficPattern)}
-        >
-          <option>Normal Traffic</option>
-          <option>Burst Traffic</option>
-          <option>Boundary Burst</option>
-        </select>
-
-        <label>Request Limit / Bucket Capacity</label>
-        <input
-          type="number"
-          min="1"
-          value={limit}
-          onChange={(e) => setLimit(Number(e.target.value))}
-        />
-
-        <label>Window Size (seconds)</label>
-        <input
-          type="number"
-          min="1"
-          value={windowSize}
-          onChange={(e) => setWindowSize(Number(e.target.value))}
-        />
-
-        <label>Number of Requests</label>
-        <input
-          type="number"
-          min="1"
-          value={requestCount}
-          onChange={(e) => setRequestCount(Number(e.target.value))}
-        />
-
-        <button onClick={runSimulation} disabled={loading}>
-          {loading ? 'Running...' : 'Run Simulation'}
-        </button>
-      </section>
-
-      {error && <p className="error">{error}</p>}
-
-      {result && (
-        <>
-          <section className="stats">
-            <div className="card">
-              <h3>Total Requests</h3>
-              <h2>{result.totalRequests}</h2>
-            </div>
-
-            <div className="card">
-              <h3>Allowed Requests</h3>
-              <h2>{result.allowedRequests}</h2>
-            </div>
-
-            <div className="card">
-              <h3>Blocked Requests</h3>
-              <h2>{result.blockedRequests}</h2>
-            </div>
-          </section>
-
-          <section className="simulation">
-            <h2>Request Results</h2>
-            <p><strong>Algorithm:</strong> {algorithm}</p>
-            <p><strong>Traffic Pattern:</strong> {pattern}</p>
-
-            <table>
-              <thead>
-                <tr>
-                  <th>Timestamp (ms)</th>
-                  <th>Status</th>
-                </tr>
-              </thead>
-
-              <tbody>
-                {result.results.map((request: any, index: number) => (
-                  <tr key={index}>
-                    <td>{request.timestamp}</td>
-                    <td>{request.status}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </section>
-        </>
+      {view === 'customer' ? (
+        <section className="customer-page">
+          <div className="hero-copy"><span className="eyebrow">WELCOME TO TABLE READY</span><h2>Skip the line.<br /><em>Enjoy your table.</em></h2><p>Get your place in the queue from wherever you are. We’ll keep your token safe while you wait.</p></div>
+          <div className="token-panel"><div className="plate-mark">TR</div><h3>Ready when you are</h3><p>Tap once to get today’s next available token.</p><button className="primary-button" onClick={generateToken} disabled={loading}>{loading ? 'Generating…' : 'Generate my token'} <span>→</span></button>{token && <div className="token-result"><small>YOUR TOKEN</small><strong>{token.tokenNumber}</strong><span className="status-pill waiting">Waiting in queue</span></div>}</div>
+        </section>
+      ) : (
+        <section className="management-page">
+          <div className="page-heading"><div><span className="eyebrow">RESTAURANT CONTROL</span><h2>Queue management</h2></div><div className="heading-actions"><button className="secondary-button danger-button" onClick={resetQueue}>Reset queue</button><button className="secondary-button" onClick={() => loadQueue().catch((err: Error) => setError(err.message))}>Refresh queue</button></div></div>
+          <div className="stat-grid"><div><span>Total generated</span><strong>{queue?.totalGenerated ?? '—'}</strong></div><div><span>Waiting customers</span><strong>{queue?.waitingCustomers ?? '—'}</strong></div><div><span>Completed</span><strong>{queue?.completedTokens ?? '—'}</strong></div><div><span>Now serving</span><strong>{queue?.currentCalledToken?.tokenNumber ?? '—'}</strong></div></div>
+          <div className="management-grid">
+            <div className="panel"><div className="panel-heading"><div><span className="eyebrow">LIVE QUEUE</span><h3>Tokens</h3></div><button className="primary-button compact" onClick={() => managementAction('/restaurant/queue/next', { method: 'POST' })}>Call next customer</button></div>{queue?.tokens.length ? <div className="token-list">{queue.tokens.map(item => <div className="token-row" key={item.id}><strong>{item.tokenNumber}</strong><span>{new Date(item.createdAt).toLocaleTimeString()}</span><span className={`status-pill ${item.status}`}>{item.status}</span>{item.status === 'called' && <button className="text-button" onClick={() => managementAction(`/restaurant/tokens/${item.id}/complete`, { method: 'PATCH' })}>Mark completed</button>}</div>)}</div> : <p className="empty-state">No tokens have been generated yet.</p>}</div>
+            <div className="panel config-panel"><span className="eyebrow">RATE-LIMIT POLICY</span><h3>Token generation rules</h3>{config && <><label>Algorithm<select value={config.algorithm} onChange={e => setConfig({ ...config, algorithm: e.target.value as Algorithm })}><option value="fixed-window">Fixed Window Counter</option><option value="sliding-window">Sliding Window Counter</option><option value="token-bucket">Token Bucket</option></select></label>{config.algorithm === 'token-bucket' ? <><label>Bucket capacity<input type="number" min="1" value={config.capacity} onChange={e => updateNumber('capacity', Number(e.target.value))} /></label><label>Refill rate / second<input type="number" min="0.01" step="0.01" value={config.refillRate} onChange={e => updateNumber('refillRate', Number(e.target.value))} /></label></> : <><label>Request limit<input type="number" min="1" value={config.limit} onChange={e => updateNumber('limit', Number(e.target.value))} /></label><label>Window size / seconds<input type="number" min="0.1" step="0.1" value={config.windowSizeMs / 1000} onChange={e => updateNumber('windowSizeMs', Number(e.target.value) * 1000)} /></label></>}<button className="primary-button full" onClick={saveConfig} disabled={savingConfig}>{savingConfig ? 'Saving…' : 'Save configuration'}</button></>}</div>
+          </div>
+        </section>
       )}
-    </div>
+      <footer>TableReady · A simple queue for a better dining experience</footer>
+    </main>
   );
 }
 

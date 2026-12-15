@@ -17,7 +17,7 @@ const result = slidingWindow({
 
 console.log("Algorithm:", result.algorithm);
 console.log("Total Requests:", result.totalRequests);
-console.log("Allowed:", result.allowedCount);
-console.log("Blocked:", result.blockedCount);
+console.log("Allowed:", result.allowedRequests);
+console.log("Blocked:", result.blockedRequests);
 
 console.table(result.results);

@@ -29,20 +29,28 @@ const bucketResult = tokenBucket({
     requests
 });
 
+function getAllowedCount(result) {
+    return result.allowedRequests ?? result.allowedCount;
+}
+
+function getBlockedCount(result) {
+    return result.blockedRequests ?? result.blockedCount;
+}
+
 console.log("\n===== ALGORITHM COMPARISON =====\n");
 
 console.table([
     {
         Algorithm: "Fixed Window",
         Total: fixedResult.totalRequests,
-        Allowed: fixedResult.allowedCount,
-        Blocked: fixedResult.blockedCount
+        Allowed: getAllowedCount(fixedResult),
+        Blocked: getBlockedCount(fixedResult)
     },
     {
         Algorithm: "Sliding Window",
         Total: slidingResult.totalRequests,
-        Allowed: slidingResult.allowedCount,
-        Blocked: slidingResult.blockedCount
+        Allowed: getAllowedCount(slidingResult),
+        Blocked: getBlockedCount(slidingResult)
     },
     {
         Algorithm: "Token Bucket",
