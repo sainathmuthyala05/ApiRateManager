@@ -29,6 +29,10 @@ const restaurantRoutes = require("./routes/restaurantRoutes");
 app.use("/api/rate-limit", rateLimitRoutes);
 app.use("/api/restaurant", restaurantRoutes);
 
+app.get("/health", (req, res) => {
+    res.status(200).json({ status: "ok" });
+});
+
 app.get("/", (req, res) => {
     res.send("API Rate Limiter Server Running!");
 });
